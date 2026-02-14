@@ -1,0 +1,112 @@
+from googleapiclient.discovery import build
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+# -----------------------------
+# CONFIGURATION
+# -----------------------------
+API_KEY = "YOUR_YOUTUBE_API_KEY"
+CHANNEL_ID = "EBS_CHANNEL_ID"
+MAX_RESULTS = 50
+
+youtube = build("youtube", "v3", developerKey=API_KEY)
+
+# -----------------------------
+# FETCH CHANNEL VIDEOS
+# -----------------------------
+def get_video_ids(channel_id):
+    request = youtube.search().list(
+        part="id",
+        channelId=channel_id,
+        maxResults=MAX_RESULTS,
+        order="date",
+        type="video"
+    )
+    response = request.execute()
+    return [item["id"]["videoId"] for item in response["items"]]
+
+video_ids = get_video_ids(CHANNEL_ID)
+
+# -----------------------------
+# FETCH VIDEO DETAILS
+# -----------------------------
+def get_video_details(video_ids):
+    request = youtube.videos().list(
+        part="snippet,statistics",
+        id=",".join(video_ids)
+    )
+    response = request.execute()
+
+    data = []
+    for item in response["items"]:
+        data.append({
+            "title": item["snippet"]["title"],
+            "published_at": item["snippet"]["publishedAt"],
+            "views": int(item["statistics"].get("viewCount", 0)),
+            "likes": int(item["statistics"].get("likeCount", 0)),
+            "comments": int(item["statistics"].get("commentCount", 0))
+        })
+    return pd.DataFrame(data)
+
+df = get_video_details(video_ids)
+
+# -----------------------------
+# DATA CLEANING
+# -----------------------------
+df["published_at"] = pd.to_datetime(df["published_at"])
+df["likes"] = df["likes"].fillna(0)
+df["comments"] = df["comments"].fillna(0)
+
+# -----------------------------
+# BASIC EDA
+# -----------------------------
+print("Dataset Info:")
+print(df.info())
+
+print("\nSummary Statistics:")
+print(df.describe())
+
+# -----------------------------
+# FEATURE ENGINEERING
+# -----------------------------
+df["engagement"] = df["likes"] + df["comments"]
+
+# -----------------------------
+# VISUALIZATION
+# -----------------------------
+sns.set_style("whitegrid")
+
+# Views Distribution
+plt.figure()
+sns.histplot(df["views"], bins=20, kde=True)
+plt.title("Views Distribution")
+plt.show()
+
+# Engagement vs Views
+plt.figure()
+sns.scatterplot(x=df["views"], y=df["engagement"])
+plt.title("Engagement vs Views")
+plt.xlabel("Views")
+plt.ylabel("Engagement")
+plt.show()
+
+# Top 10 Videos by Views
+top_videos = df.sort_values("views", ascending=False).head(10)
+
+plt.figure()
+sns.barplot(x="views", y="title", data=top_videos)
+plt.title("Top 10 Most Viewed Videos")
+plt.show()
+
+# -----------------------------
+# TIME ANALYSIS
+# -----------------------------
+df["publish_day"] = df["published_at"].dt.day_name()
+
+plt.figure()
+sns.countplot(y="publish_day", data=df,
+              order=df["publish_day"].value_counts().index)
+plt.title("Videos Published by Day")
+plt.show()
